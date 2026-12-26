@@ -243,7 +243,7 @@ From the repository root, run `pnpm run package:desktop --unsigned` to build a D
 
 On Apple Silicon, configure `apps/desktop/.env.macos` (mode `0600`) using the [signing template](.env.macos.veridsh.example), then run `pnpm run package:desktop` to sign and notarize the build. For local testing only, add `--skip-notarization`.
 
-Pushing a `v*-verified*` tag triggers the [release workflow](../../.github/workflows/veridsh-release.yml), which builds Desktop only for macOS arm64 and creates a draft after verification. To build an unsigned Windows EXE for testing, select `desktop` in a manual [veriDSH CI](../../.github/workflows/veridsh-ci.yml) run.
+A `v*-verified` tag creates a CLI release draft without Desktop. A `v*-verified-with-desktop` tag also builds Desktop for macOS arm64. The [release workflow](../../.github/workflows/veridsh-release.yml) waits for signing and verification before it creates the Desktop draft. To build an unsigned Windows EXE for testing, select `desktop` in a manual [veriDSH CI](../../.github/workflows/veridsh-ci.yml) run.
 
 Notarized macOS builds automatically check the stable GitHub release marked **Latest**. veriDSH keeps the upstream version number, so tagging the same version again does not trigger an upgrade.
 

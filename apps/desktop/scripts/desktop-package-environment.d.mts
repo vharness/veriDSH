@@ -44,3 +44,10 @@ export function validateDesktopPackageEnvironment(
   target: { platform: 'win32' | 'darwin' | 'linux', arch: string },
   options?: { unsigned?: boolean, prepareOnly?: boolean, skipNotarization?: boolean },
 ): void
+
+/** Check preset settings without selecting a supported installer. */
+export function validateMacOSPreset(
+  environment: NodeJS.ProcessEnv,
+  target: { platform: 'darwin', arch: string },
+  options: { skipNotarization: boolean },
+): void

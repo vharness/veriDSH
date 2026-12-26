@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 
 export const dist = fileURLToPath(new URL('../../vendor/vharness-dist/', import.meta.url))
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
-const pin = 'd6754cef915a348c56d2dfd98a1f6fe36d0146f0fccc17219b83f55b93a09c46'
+const pin = '890990af71cd2aa65c2843f2053b780d6135b5a022e27340abd786ed75599db6'
 const kernel = 'sdk/dsh/vh_dsh_wasm.wasm'
 
 // Pin the entire layout before using its paths as build destinations.

@@ -147,6 +147,8 @@ describe('veriDSH Desktop', () => {
     const env = { DSH_DESKTOP_APP_ID: 'com.vharness.veridsh' }
     expect(() => createElectronBuilderConfig(env, 'win32', 'x64')).toThrow(/unsigned/u)
     expect(() => createElectronBuilderConfig({ ...env, DSH_DESKTOP_UNSIGNED: '1' }, 'darwin', 'x64')).toThrow(/mac-arm64/u)
+    expect(() => { validateDesktopPackageEnvironment(env, { platform: 'darwin', arch: 'x64' }, { skipNotarization: true }) })
+      .toThrow(/mac-arm64/u)
     expect(() => { validateDesktopTarget('win-x64', false) }).toThrow(/--unsigned/u)
     expect(() => { validateDesktopTarget('linux-x64', true) }).toThrow(/mac-arm64 or win-x64/u)
   })

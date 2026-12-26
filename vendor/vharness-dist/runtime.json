@@ -68,7 +68,7 @@
     "adapters/verified-profile-handoff.min.d.ts": "4e52004af1b745925fde09c036bfa090a4b0c2d653e3a4e70eb8b07254862f8a",
     "adapters/verified-profile-reload.min.js": "bc561e05f2fe56a0efa700d03c4fd3081e395b64d810f4559de65b92634947e4",
     "adapters/verified-profile-reload.min.d.ts": "cc9f1853329e6a0e9b6ae1e8f521586cb4840f05e99f6eab72a636a969a4bab2",
-    "adapters/verified-profile-tree.min.js": "1e063910a74fab5f6a5274c6830120dee246348ea8525c605f38a325975cc86b",
+    "adapters/verified-profile-tree.min.js": "f1bf9cd28a3855ccea1d6b7570e057c80a7c705047ee1f4238a8b005e0a8be7a",
     "adapters/verified-profile-tree.min.d.ts": "31456eef87558cbb87c495f1e7949c74bbcc3c6410f415c7fc9aa3f46690351d",
     "adapters/verified-package-replacement.min.js": "47a016d90a1f33d248ac4270c656b21fdf9a18aec92b92d0d63d40977956414e",
     "adapters/verified-package-replacement.min.d.ts": "5a52c66d956e9475c72a1bc4084c3c1516dc435fb497627f366893349e4b26e2",

@@ -7,17 +7,18 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 
 /**
- * Mount the UI renderer into `container` through a dependency fiber on
- * `uiRenderer`: the mount effect installs when the service is provided and
- * reinstalls when it is replaced.
+ * Mount the renderer into `container` for the lifetime of the renderer and
+ * its initial layout and conversation providers, when present.
  * @param ctx - booted root Context.
  * @param container - application mount point.
- * @returns resolves once the dependency fiber exists; with `uiRenderer`
- * already provided (as after `bootClient`) the mount effect is installed by
- * then, otherwise it installs when the service arrives.
+ * @returns Resolves when the dependency fiber exists. The effect runs once
+ * its providers are active and runs again after they are replaced.
  */
 export async function mountClient(ctx: Context, container: HTMLElement): Promise<void> {
-  const mounted = ctx.inject(['uiRenderer'], (scope) => {
+  // A theme reload can leave the renderer alive while its root or composer
+  // disappears. Renderer-only profiles do not require these services.
+  const providers = ['uiRenderer', ...['layout', 'conversation'].filter(key => ctx.get(key) !== undefined)]
+  const mounted = ctx.inject(providers, (scope) => {
     scope.effect(() => scope.uiRenderer.mount(container), 'web boot: application mount')
   })
   await mounted

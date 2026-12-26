@@ -4,11 +4,15 @@ on:
     tags: ['v*-verified*']
 permissions:
   contents: read
+env:
+  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
 jobs:
   ci:
     uses: ./.github/workflows/veridsh-ci.yml
 
   desktop:
+    # Plain -verified tags ship the CLI. Other verified tags still require signing.
+    if: ${{ !endsWith(github.ref_name, '-verified') }}
     uses: ./.github/workflows/veridsh-desktop.yml
     secrets: inherit
     with:
@@ -17,6 +21,10 @@ jobs:
 
   release:
     needs: [ci, desktop]
+    if: >-
+      needs.ci.result == 'success' && !cancelled() &&
+      ((endsWith(github.ref_name, '-verified') && needs.desktop.result == 'skipped') ||
+      (!endsWith(github.ref_name, '-verified') && needs.desktop.result == 'success'))
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -38,14 +46,22 @@ jobs:
         run: |
           set -euo pipefail
           tag="$GITHUB_REF_NAME"
-          sha256sum --check veriDSH-*.tar.gz.sha256
+          files=()
           for target in linux-x64 darwin-x64 darwin-arm64; do
+            sha256sum --check "veriDSH-$target.tar.gz.sha256"
             mv "veriDSH-$target.tar.gz" "veriDSH-$tag-$target.tar.gz"
+            files+=("veriDSH-$tag-$target.tar.gz")
           done
-          shopt -s failglob
-          files=(veriDSH-*.tar.gz veriDSH-*-mac-arm64.dmg
-            veriDSH-*-mac-arm64.zip veriDSH-*-mac-arm64.zip.blockmap stable-mac.yml)
-          test "${#files[@]}" -eq 7
+          if [[ "$tag" == *-verified ]]; then
+            source="veriDSH-$tag-src.tar.gz"
+            git -C "$GITHUB_WORKSPACE" archive --format=tar.gz --prefix=veriDSH/ "$GITHUB_SHA" > "$source"
+            files+=("$source")
+          else
+            shopt -s failglob
+            files+=(veriDSH-*-mac-arm64.dmg veriDSH-*-mac-arm64.zip
+              veriDSH-*-mac-arm64.zip.blockmap stable-mac.yml)
+            test "${#files[@]}" -eq 7
+          fi
 
           sdk="$GITHUB_WORKSPACE/vendor/vharness-dist/sdk/dsh"
           wasm="vh_dsh_wasm-$tag.wasm"

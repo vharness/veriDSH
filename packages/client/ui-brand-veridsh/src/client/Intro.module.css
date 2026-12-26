@@ -1,4 +1,4 @@
-.frame { display: contents; }
+.heroContents { display: contents; }
 
 /* Both onboarding and sign-in can cover the first home. */
 :is([inert], body:has([aria-modal="true"])) .intro { display: none; }

@@ -8,7 +8,7 @@ import css from './Intro.module.css'
 /** Keep embedded conversations out of the introduction without changing the composer layout. */
 export function HeroFrame({ hero, children }: HeroFrameOwnerProps & { children: ReactNode }) {
   return (
-    <div className={css.frame} data-veridsh-home={hero || undefined}>
+    <div className={css.heroContents} data-veridsh-home={hero || undefined}>
       {hero && <span className={css.axis} aria-hidden="true" />}
       {children}
     </div>
@@ -47,7 +47,7 @@ export function HeroMark({ size, claimIntro }: HeroBrandMarkOwnerProps & Introdu
       {playing && (
         <span
           className={css.intro}
-          onAnimationEnd={event => {
+          onAnimationEnd={(event) => {
             if (event.target === event.currentTarget) setPlaying(false)
           }}
         >

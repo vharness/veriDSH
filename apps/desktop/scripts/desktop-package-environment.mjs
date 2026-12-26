@@ -4,7 +4,7 @@ import { accessSync, constants, statSync } from 'node:fs'
 import { dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readDesktopPackageSettings as readSettings } from './desktop-file-settings.mjs'
-import { resolveMacOSNotarizationEnvironment, resolveMacOSSigningEnvironment, resolveNpmRegistry } from './desktop-release-environment.mjs'
+import { resolveDesktopAppId, resolveMacOSNotarizationEnvironment, resolveMacOSSigningEnvironment, resolveNpmRegistry } from './desktop-release-environment.mjs'
 import { resolveDesktopDistribution } from './desktop-distribution.ts'
 import { createWindowsTokenSigner } from './windows-sign.mjs'
 import { validateMacOSSignatureCacheDirectory } from './macos-signature-cache-directory.mjs'
@@ -133,10 +133,32 @@ function requireReadableFile(environment, name) {
  * @returns {void}
  */
 export function validateDesktopPackageEnvironment(environment, target, options = {}) {
+  const buildTarget = validatePresetPaths(environment, target)
+  resolveDesktopDistribution(buildTarget, options, environment)
+  validateSigningSettings(environment, target, options)
+}
+
+/**
+ * The shared preparation job checks Intel and Apple Silicon presets.
+ * The packaging entry point separately enforces the installer target list.
+ * @param {NodeJS.ProcessEnv} environment File-owned signing settings.
+ * @param {{ platform: 'darwin', arch: string }} target Selected macOS preset.
+ * @param {{ skipNotarization: boolean }} options Explicit debug selection.
+ */
+export function validateMacOSPreset(environment, target, options) {
+  validatePresetPaths(environment, target)
+  resolveDesktopAppId(environment)
+  validateSigningSettings(environment, target, options)
+}
+
+function validatePresetPaths(environment, target) {
   const buildTarget = resolveDesktopBuildTarget(environment, target.platform, target.arch)
   desktopTargetBuildPaths(buildTarget, environment)
   resolveNpmRegistry(environment)
-  resolveDesktopDistribution(buildTarget, options, environment)
+  return buildTarget
+}
+
+function validateSigningSettings(environment, target, options) {
   if (target.platform === 'linux') return
   if (target.platform === 'darwin') resolveMacOSPackageSettings(environment)
   else resolveWindowsPackageSettings(environment)

@@ -5,6 +5,7 @@ import { cleanup, render } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { apply, inject } from '../src/client/index.ts'
 import { HeroFrame, HeroMark } from '../src/client/Intro.tsx'
+import css from '../src/client/Intro.module.css'
 
 afterEach(() => {
   cleanup()
@@ -39,6 +40,12 @@ it.each([[true, true], [false, false]])('skips artwork for embedded or reduced m
   const view = render(<HeroFrame hero={hero}><HeroMark size={34} claimIntro={() => true} /></HeroFrame>)
   expect(view.container.querySelector('[data-variant="hero"]')).toBeTruthy()
   expect(image).not.toHaveBeenCalled()
+})
+
+it('keeps the workspace picker outside the layer hidden by onboarding and reduced motion', () => {
+  const view = render(<HeroFrame hero><input aria-label="Choose workspace" /></HeroFrame>)
+  const picker = view.getByRole('textbox', { name: 'Choose workspace' })
+  expect(picker.closest(`.${css.intro}`)).toBeNull()
 })
 
 it('leaves a static mark after a successful first visit', async () => {

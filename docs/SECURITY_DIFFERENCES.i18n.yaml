@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for SECURITY_DIFFERENCES.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/SECURITY_DIFFERENCES.md
+/security-differences:
+  en: 4ecf1704b16c2aa2
+  zh: 70df90f2a781d044
+/security-differences/checks-in-a-standalone-checkout:
+  en: 3570210b8216eaac
+  zh: 4fc08ad205010902
+/security-differences/compatibility-at-rc-5:
+  en: af148dc62490e692
+  zh: 0959d56a586ff918
+/security-differences/license:
+  en: 325de8d4e3aeef63
+  zh: 49be7cef7f3c5799

@@ -70,21 +70,29 @@ jobs:
       # The seeded history round trips can exceed five seconds on shared macOS runners.
       - run: >-
           pnpm exec vitest run --maxWorkers=2 --testTimeout=30000 scripts/sedsh/spill.spec.ts
-          packages/client/ui-brand-veridsh/tests/ apps/desktop/tests/veridsh.spec.ts scripts/desktop-package-forms.spec.ts
+          packages/client/ui-brand-veridsh/tests/ packages/client/web/tests/veridsh-mount.client.spec.ts
+          packages/boot/app-boot/tests/veridsh-profile.spec.ts
+          apps/desktop/tests/veridsh.spec.ts scripts/desktop-package-forms.spec.ts scripts/ci-workflow.spec.ts
           apps/desktop/tests/update-provider.spec.ts apps/desktop/tests/preload-app.spec.ts
           apps/desktop/tests/package-target-stages.spec.ts scripts/veridsh-workflows.spec.ts
-          apps/desktop/tests/verify-macos-release.spec.ts apps/desktop/tests/macos-release-staging.spec.ts
+          apps/desktop/tests/verify-macos-release.spec.ts apps/desktop/tests/macos-release-staging.spec.ts apps/desktop/tests/macos-package-preset.spec.ts
           apps/desktop/tests/desktop-build-version-discovery.spec.ts apps/desktop/tests/project-manager.spec.ts
           packages/session/session-persistence-jsonl/tests/v3-restart-migration.spec.ts
           packages/session/session-persistence-jsonl/tests/migration-refusal.spec.ts
           scripts/doc-standard.spec.ts scripts/verify-doc-ownership.spec.ts
           packages/boot/plugin-manager/tests/manager.spec.ts
           packages/sdk/client/tests/launch.spec.ts
-          packages/shell/tool-bash/tests/tools.spec.ts packages/client/ui-tool/tests/terminal-card.client.spec.tsx
+          packages/shell/tool-bash/tests/tools.spec.ts packages/shell/tool-pwsh/tests/tools.spec.ts
+          packages/client/ui-tool/tests/terminal-card.client.spec.tsx
           packages/test-support/client-runtime/tests/assembly-test-client.client.spec.ts
           packages/util/file-operations/tests/verified-publish.spec.ts
           packages/core/agent-loop/tests/ packages/core/session-store/tests/
           packages/core/tools/tests/ packages/core/scope/tests/ packages/extensions/tool-cordis/tests/cordis-lifecycle.spec.ts
+      - name: Replay the PowerShell session without a description
+        if: runner.os == 'Linux'
+        run: |
+          pwsh -NoLogo -NoProfile -NonInteractive -Command '$PSVersionTable.PSVersion.ToString()'
+          pnpm run test:snapshot snapshots/session/headless.snapshot.ts -t pwsh-omitted-description
       - run: pnpm vh:pack-release
       - name: Check the extracted native archive
         shell: bash

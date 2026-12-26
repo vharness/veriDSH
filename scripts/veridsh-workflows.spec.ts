@@ -84,44 +84,55 @@ it('verifies the signed artifact on an independent Mac without waiting for Windo
   expect(verify.steps.at(-1)?.run).toBe('node apps/desktop/scripts/verify-macos-release.mjs dist')
 })
 
-it('creates drafts only on verified tag pushes after both reusable workflows succeed', () => {
+it('requires successful CLI checks and skips signing only on plain verified tags', () => {
   expect(release.on).toEqual({ push: { tags: ['v*-verified*'] } })
   for (const file of [ci, desktop, release]) expect(file.permissions).toEqual({ contents: 'read' })
   expect(release.jobs.ci).toEqual({ uses: './.github/workflows/veridsh-ci.yml' })
   expect(release.jobs.desktop).toEqual({
+    if: "${{ !endsWith(github.ref_name, '-verified') }}",
     uses: './.github/workflows/veridsh-desktop.yml',
     secrets: 'inherit',
     with: { sign_macos: true, build_windows: false },
   })
   const publish = release.jobs.release!
   expect(publish).toMatchObject({ needs: ['ci', 'desktop'], permissions: { contents: 'write' } })
-  expect(publish).not.toHaveProperty('if')
+  expect(publish).toHaveProperty('if', [
+    "needs.ci.result == 'success' && !cancelled() &&",
+    "((endsWith(github.ref_name, '-verified') && needs.desktop.result == 'skipped') ||",
+    "(!endsWith(github.ref_name, '-verified') && needs.desktop.result == 'success'))",
+  ].join(' '))
   const script = publish.steps.at(-1)!.run!
   expect(script).toContain('gh release create "$tag" --verify-tag --draft')
   expect(script).toContain("jq -e '.isDraft'")
   expect(script).toContain('gh release upload "$tag" "${files[@]}" "$checksums"')
 })
 
-it('requires three CLI archives and four macOS files without a Windows installer', () => {
+it('checks each CLI archive and includes either the source tree or all four signed Desktop files', () => {
   const script = release.jobs.release!.steps.at(-1)!.run!
+  expect(script).toContain('for target in linux-x64 darwin-x64 darwin-arm64; do')
+  expect(script).toContain('sha256sum --check "veriDSH-$target.tar.gz.sha256"')
+  expect(script).toContain('files+=("veriDSH-$tag-$target.tar.gz")')
+  expect(script).toContain('if [[ "$tag" == *-verified ]]; then')
+  expect(script).toContain('source="veriDSH-$tag-src.tar.gz"')
+  expect(script).toContain('archive --format=tar.gz --prefix=veriDSH/ "$GITHUB_SHA"')
+  expect(script).toContain('files+=("$source")')
   expect(script).toContain('shopt -s failglob')
-  const files = script.match(/^files=\(([^)]+)\)/mu)?.[1]
+  const files = script.match(/files\+=\((veriDSH-[^)]+)\)/u)?.[1]
   expect(files?.trim().split(/\s+/u)).toEqual([
-    'veriDSH-*.tar.gz', 'veriDSH-*-mac-arm64.dmg', 'veriDSH-*-mac-arm64.zip',
+    'veriDSH-*-mac-arm64.dmg', 'veriDSH-*-mac-arm64.zip',
     'veriDSH-*-mac-arm64.zip.blockmap', 'stable-mac.yml',
   ])
   expect(script).not.toContain('.exe')
   expect(script).toContain('test "${#files[@]}" -eq 7')
 })
 
-it('includes the Wasm kernel and manifest in the release checksums and leaves source archives to GitHub', () => {
+it('includes the Wasm kernel and manifest in both release checksums', () => {
   const { steps } = release.jobs.release!
   expect(steps[0]).toMatchObject({ uses: 'actions/checkout@v4', with: { 'persist-credentials': false } })
   const script = steps.at(-1)!.run!
   for (const name of ['vh_dsh_wasm-$tag.wasm', 'wasm-manifest-$tag.json', 'veriDSH-$tag-SHA256SUMS.txt']) {
     expect(script).toContain(name)
   }
-  expect(script).not.toContain('-src.tar.gz')
   expect(script).toContain('files+=("$wasm" "$manifest")')
   expect(script).toContain('sha256sum "${files[@]}" > "$checksums"')
 })

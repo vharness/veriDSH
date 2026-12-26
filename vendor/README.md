@@ -82,6 +82,8 @@ IDs are stable: remove an entry when its divergence no longer exists, never renu
 - **P17 · `http/` source pin across Core versions**: the source comes from the `v4.0.0-rc.13` tag of `cordiverse/cordis`, whose `packages/http` imports only `Context` and `Service` from Core and resolves intercepts through `[Service.resolveIntercept]()`, which Core rc.12 already provides, so the package's `cordis ^4.0.0-rc.13` peer range is not carried over (B1). `http/README.md` keeps the documentation of the former `cordiverse/http` repository, because the rc.13 package README is a title only. Request configuration is merged as upstream does: shallowly, so a `headers` object at a later level replaces an earlier one; covered by `scripts/vendor-http.spec.ts`. Retire: when the vendored Core reaches the Core version of the http tag.
 - **P18 · `fetch-file` aborts `fileTypeFromStream` sniffing on `init.signal`**: `fetchFile()` checks `init.signal?.aborted` before and after sniffing, races `fileTypeFromStream` against `init.signal`, destroys the underlying read stream on abort, and rethrows abort errors instead of mapping them to 500, so `Bot.send()` timeouts are not hung by blocked local files. Covered by `vendor/fetch-file/tests/node.spec.ts`. Retire: DSH-owned; keep on every sync.
 
+- **P19 · Profile handoff in `loader/src/index.ts`**. A group can stay mounted with `disabled: true`. During withdrawal the loader checks that flag before recording a self-disable. This prevents a second reload of the outgoing profile.
+
 ## Sync procedure
 
 To update a vendored package from upstream:

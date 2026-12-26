@@ -204,7 +204,9 @@ export class Loader extends EntryTree {
 
       // case 8: fiber is disposed by loader behavior
       // such as inject checker, config file update, ancestor group disable
-      if (entry.disabled) return
+      // Groups stay mounted even when disabled. A profile handoff sets the raw
+      // flag before withdrawal, so the loader must not persist a self-disable.
+      if (entry.disabled || entry.options.disabled === true) return
 
       const legacy = { ...entry.options }
       entry.options.disabled = true

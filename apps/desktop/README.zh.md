@@ -243,7 +243,7 @@ Desktop 在 Host 启动后、打开工作区前检查模型 API Key 引用是否
 
 在 Apple Silicon Mac 上，按[签名模板](.env.macos.veridsh.example) 配置 `apps/desktop/.env.macos`（权限 `0600`），再运行 `pnpm run package:desktop` 完成签名和公证。仅本地测试时可加 `--skip-notarization`。
 
-推送 `v*-verified*` 标签后，[发布工作流](../../.github/workflows/veridsh-release.yml) 仅为 macOS arm64 构建桌面版，并在验证通过后创建草稿。手动运行 [veriDSH CI](../../.github/workflows/veridsh-ci.yml) 时勾选 `desktop`，即可生成未签名的 Windows EXE 测试包。
+推送 `v*-verified` 标签会创建不含桌面版的 CLI 发布草稿。推送 `v*-verified-with-desktop` 标签还会构建 macOS arm64 桌面版。[发布工作流](../../.github/workflows/veridsh-release.yml) 等待签名和验证通过后，才会创建含桌面版的草稿。手动运行 [veriDSH CI](../../.github/workflows/veridsh-ci.yml) 时勾选 `desktop`，即可生成未签名的 Windows EXE 测试包。
 
 已公证的 macOS 版会自动检查 GitHub 上标记为 **Latest** 的正式版。veriDSH 沿用上游版本号，同版本重新打标签不会触发升级。
 
