@@ -12,7 +12,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { CONTEXT_WINDOW_EXCEEDED_CODE, EMPTY_RESPONSE_CODE, isContextWindowExceededError, isQuotaExceededError, LlmError, QUOTA_EXCEEDED_CODE } from '@deepseek-ai/dsh-llm'
 import type { BuiltinLlmFailureCode, FinishReason, LlmFailure, ProviderRequestId, StreamChunk, TokenUsage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import { isContextOverflow } from '@earendil-works/pi-ai/utils/overflow'
-import type { AssistantMessage, AssistantMessageEvent, ProviderResponse, Usage as PiUsage } from '@earendil-works/pi-ai'
+import type { AssistantMessage, AssistantMessageEvent, ProviderResponse, ToolCall, Usage as PiUsage } from '@earendil-works/pi-ai'
 import { toPiReplayState } from './replay.ts'
 
 /**
@@ -230,6 +230,25 @@ export function mapStopReason(message: AssistantMessage, contextWindow?: number,
 }
 
 /**
+ * Choose the raw JSON string of a completed tool call.
+ * @param streamed - the call's argument deltas joined in arrival order.
+ * @param parsed - the arguments pi-ai reports when the call ends.
+ * @returns `streamed` when it parses to `parsed`; otherwise `parsed` re-serialized, as when pi-ai
+ *   repaired invalid escapes or the provider sent different final arguments.
+ */
+function rawArguments(streamed: string, parsed: ToolCall['arguments']): string {
+  const serialized = JSON.stringify(parsed)
+  let value: unknown
+  try {
+    value = JSON.parse(streamed)
+  } catch {
+    // SyntaxError: no deltas arrived, or the streamed text is not valid JSON.
+    return serialized
+  }
+  return JSON.stringify(value) === serialized ? streamed : serialized
+}
+
+/**
  * Translate the pi-ai event stream into StreamChunks. pi-ai never throws
  * mid-stream — failures arrive as `error` events, which become error/aborted
  * `finish` chunks (the harness protocol's other error-delivery style).
@@ -255,8 +274,8 @@ export async function* toStreamChunks(
   lastResponse?: () => ProviderResponse | undefined,
 ): AsyncGenerator<StreamChunk> {
   // pi-ai contentIndex ↔ our block index map 1:1 (both count blocks from 0
-  // in stream order), but we track ids per index for tool calls.
-  const toolIds = new Map<number, { id: string; name: string }>()
+  // in stream order), but we track ids and streamed arguments per index for tool calls.
+  const toolCalls = new Map<number, { id: string; name: string; streamed: string }>()
   let argumentsError: string | undefined
 
   for await (const event of events) {
@@ -286,12 +305,13 @@ export async function* toStreamChunks(
         const partial = event.partial.content[event.contentIndex]
         const id = partial?.type === 'toolCall' ? partial.id : ''
         const name = partial?.type === 'toolCall' ? partial.name : ''
-        toolIds.set(event.contentIndex, { id, name })
+        toolCalls.set(event.contentIndex, { id, name, streamed: '' })
         yield { type: 'block-start', index: event.contentIndex, blockType: 'tool-call' }
         break
       }
       case 'toolcall_delta': {
-        const known = toolIds.get(event.contentIndex)
+        const known = toolCalls.get(event.contentIndex)
+        if (known !== undefined) known.streamed += event.delta
         yield {
           type: 'tool-call-delta',
           index: event.contentIndex,
@@ -313,9 +333,8 @@ export async function* toStreamChunks(
             type: 'tool-call',
             id: brandString<ToolCallId>(event.toolCall.id),
             name: event.toolCall.name,
-            // pi-ai hands back the PARSED arguments; the harness vocabulary
-            // keeps the raw string.
-            arguments: JSON.stringify(event.toolCall.arguments),
+            // The assembler rejects a stream whose final arguments differ from its deltas.
+            arguments: rawArguments(toolCalls.get(event.contentIndex)?.streamed ?? '', event.toolCall.arguments),
           },
         }
         break
