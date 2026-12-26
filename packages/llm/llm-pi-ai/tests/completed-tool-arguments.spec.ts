@@ -19,6 +19,8 @@ afterEach(closeMockServers)
 type Api = 'anthropic-messages' | 'openai-completions' | 'openai-responses'
 type WireEvent = string | { event: string; data: string }
 
+const SPACED = '{"value": "a", "list": [1, 2]}'
+
 function completionsEvents(raw: string, stop: 'tool_calls' | 'length' = 'tool_calls'): WireEvent[] {
   return [
     JSON.stringify({ choices: [{ index: 0, delta: {
@@ -112,6 +114,23 @@ describe('completed tool-call arguments through the public runtime', () => {
     expect(assembler.replayState).toBeUndefined()
   })
 
+  it.each([
+    ['anthropic-messages', anthropicEvents(SPACED)],
+    ['openai-completions', completionsEvents(SPACED)],
+    ['openai-responses', responsesEvents(SPACED, SPACED)],
+  ] as const)('%s keeps the whitespace of streamed arguments and seals the stream', async (api, events) => {
+    const { assembler } = await collect(api, [...events])
+    expect(assembler.finish).toEqual({ kind: 'tool-calls' })
+    expect(assembler.blocks()).toContainEqual(expect.objectContaining({ type: 'tool-call', arguments: SPACED }))
+    expect(() => { assembler.seal() }).not.toThrow()
+  })
+
+  it('refuses to seal a stream whose final arguments differ from its deltas', async () => {
+    const { assembler } = await collect('openai-responses', responsesEvents('{"value": "final"}', '{"value": "streamed"}'))
+    expect(assembler.finish).toEqual({ kind: 'tool-calls' })
+    expect(() => { assembler.seal() }).toThrow('Invalid assistant stream')
+  })
+
   it('uses authoritative invalid Responses arguments after a valid streamed prefix', async () => {
     const raw = '{"value":"final-invalid'
     const { chunks, assembler } = await collect('openai-responses', responsesEvents(raw, '{"value":"valid-prefix"}'))
@@ -200,6 +219,33 @@ describe('completed tool-call arguments through the public runtime', () => {
       data: { reason: { kind: 'error', error: { code: 'INVALID_TOOL_ARGUMENTS' } } },
     })
     expect(server.requests).toHaveLength(1)
+  })
+
+  it('runs a tool call whose arguments contain whitespace and completes the turn', async () => {
+    const server = await mockServer([
+      { events: completionsEvents(SPACED) },
+      { events: [
+        JSON.stringify({ choices: [{ index: 0, delta: { role: 'assistant', content: 'counted once' }, finish_reason: null }] }),
+        JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 3, completion_tokens: 2 } }),
+        '[DONE]',
+      ] },
+    ])
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+    await mountAgentLoopTestDependencies(ctx)
+    registerAdapter(ctx, 'openai-completions', server.url)
+    const loop = await mountAgentLoopTestHarness(ctx)
+    let executions = 0
+    ctx.effect(() => ctx.tools.register(defineContentToolFixture({
+      name: 'count', description: 'Count executions', parameters: {},
+      async execute() { executions++; return [{ type: 'text', text: 'counted' }] },
+    })))
+    const agent = await loop.create(brandString<SessionId>('spaced-arguments'), { provider: 'fixture', model: 'm' })
+    agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'count once' }] }))
+    await agent.whenIdle()
+    expect(executions).toBe(1)
+    expect(server.requests).toHaveLength(2)
+    expect(agent.session.snapshotEvents().find(event => event.type === 'turn/end')).toMatchObject({ data: { reason: { kind: 'completed' } } })
   })
 
   it('retries malformed completed arguments under the default retry codes and completes the turn', async () => {
