@@ -3,12 +3,12 @@ import type { AttachmentId, ImageVariantId } from '@deepseek-ai/dsh-attachment'
 import type { AttachmentStore, ImageAttachmentRef, ImageRequestTarget, RequestImageAttachment } from '@deepseek-ai/dsh-attachment'
 import { createToolResultMessage, createUserMessage, type ToolCallId, CONTEXT_WINDOW_EXCEEDED_CODE, EMPTY_RESPONSE_CODE, createMessage, resolveRetryPolicy } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, StreamChunk } from '@deepseek-ai/dsh-llm'
-import type { AssistantMessage, AssistantMessageEvent, Usage } from '@earendil-works/pi-ai'
+import type { AssistantMessage, AssistantMessageEvent, ToolCall, Usage } from '@earendil-works/pi-ai'
 import { transformMessages } from '@earendil-works/pi-ai/api/transform-messages'
 import { getBuiltinModels } from '@earendil-works/pi-ai/providers/all'
 import { toPiContext } from '../src/context.ts'
 import { toPiReplayState } from '../src/replay.ts'
-import { mapStopReason, mapUsage, toStreamChunks } from '../src/stream.ts'
+import { mapStopReason, mapUsage, MAX_PENDING_ARGUMENT_LENGTH, toStreamChunks } from '../src/stream.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 function usage(input = 0, output = 0, cacheRead = 0, cacheWrite = 0): Usage {
@@ -1182,5 +1182,77 @@ describe('toStreamChunks defensive branches', () => {
       { type: 'done', reason: 'stop', message: assistant() },
     )))
     expect(chunks[0]).toEqual({ type: 'tool-call-delta', index: 0, id: '', argumentsDelta: '{}' })
+  })
+
+  it('uses the reported arguments of a toolcall_end with no preceding toolcall_start', async () => {
+    const chunks = await collect(toStreamChunks(feed(
+      { type: 'toolcall_end', contentIndex: 0, toolCall: { type: 'toolCall', id: 'x', name: 'f', arguments: { a: 1 } }, partial: assistant() },
+      { type: 'done', reason: 'toolUse', message: assistant({ stopReason: 'toolUse' }) },
+    )))
+    expect(chunks[0]).toEqual({ type: 'block-end', index: 0, block: { type: 'tool-call', id: 'x', name: 'f', arguments: '{"a":1}' } })
+  })
+})
+
+describe('toStreamChunks pending argument limit', () => {
+  const EMPTY_LENGTH = '{"a":""}'.length
+
+  function start(contentIndex: number): AssistantMessageEvent {
+    return { type: 'toolcall_start', contentIndex, partial: assistant() }
+  }
+
+  function delta(contentIndex: number, text: string): AssistantMessageEvent {
+    return { type: 'toolcall_delta', contentIndex, delta: text, partial: assistant() }
+  }
+
+  function end(contentIndex: number, args: ToolCall['arguments'], argumentsError?: string): AssistantMessageEvent {
+    return {
+      type: 'toolcall_end',
+      contentIndex,
+      toolCall: { type: 'toolCall', id: `call-${contentIndex}`, name: 'f', arguments: args, ...argumentsError === undefined ? {} : { argumentsError } },
+      partial: assistant(),
+    }
+  }
+
+  const done: AssistantMessageEvent = { type: 'done', reason: 'toolUse', message: assistant({ stopReason: 'toolUse' }) }
+
+  it('accepts one call whose arguments fill the limit', async () => {
+    const value = 'x'.repeat(MAX_PENDING_ARGUMENT_LENGTH - EMPTY_LENGTH)
+    const text = JSON.stringify({ a: value })
+    expect(text).toHaveLength(MAX_PENDING_ARGUMENT_LENGTH)
+    const chunks = await collect(toStreamChunks(feed(start(0), delta(0, text), end(0, { a: value }), done)))
+    expect(chunks.at(-1)).toMatchObject({ type: 'finish', reason: { kind: 'tool-calls' } })
+  })
+
+  it.each([
+    ['one oversized delta', [start(0), delta(0, 'x'.repeat(MAX_PENDING_ARGUMENT_LENGTH + 1))]],
+    ['one more character for a full call', [start(0), delta(0, 'x'.repeat(MAX_PENDING_ARGUMENT_LENGTH)), delta(0, 'x')]],
+    ['one more character for another open call', [start(0), start(1), delta(0, 'x'.repeat(MAX_PENDING_ARGUMENT_LENGTH)), delta(1, 'x')]],
+  ])('fails before passing on %s', async (_name, events) => {
+    const chunks: StreamChunk[] = []
+    const run = async (): Promise<void> => {
+      for await (const chunk of toStreamChunks(feed(...events, done))) chunks.push(chunk)
+    }
+    await expect(run()).rejects.toMatchObject({ code: 'MALFORMED_RESPONSE' })
+    expect(chunks).toHaveLength(events.length - 1)
+  })
+
+  it('stops counting the arguments of a call when it ends', async () => {
+    const value = 'x'.repeat(MAX_PENDING_ARGUMENT_LENGTH - EMPTY_LENGTH)
+    const text = JSON.stringify({ a: value })
+    const chunks = await collect(toStreamChunks(feed(
+      start(0), delta(0, text), end(0, { a: value }),
+      start(1), delta(1, text), end(1, { a: value }),
+      done,
+    )))
+    expect(chunks.filter(chunk => chunk.type === 'block-end')).toHaveLength(2)
+  })
+
+  it('stops counting the arguments of a call that ends with an arguments error', async () => {
+    const full = 'x'.repeat(MAX_PENDING_ARGUMENT_LENGTH)
+    await expect(collect(toStreamChunks(feed(
+      start(0), delta(0, full), end(0, {}, 'invalid'),
+      start(1), delta(1, full), end(1, {}, 'invalid'),
+      done,
+    )))).rejects.toMatchObject({ code: 'INVALID_TOOL_ARGUMENTS' })
   })
 })

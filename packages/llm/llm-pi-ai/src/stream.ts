@@ -14,6 +14,7 @@ import type { BuiltinLlmFailureCode, FinishReason, LlmFailure, ProviderRequestId
 import { isContextOverflow } from '@earendil-works/pi-ai/utils/overflow'
 import type { AssistantMessage, AssistantMessageEvent, ProviderResponse, Usage as PiUsage } from '@earendil-works/pi-ai'
 import { toPiReplayState } from './replay.ts'
+import { completedArguments } from './tool-arguments.ts'
 
 /**
  * Map pi-ai usage (reasoning folded into output by pi-ai).
@@ -230,6 +231,13 @@ export function mapStopReason(message: AssistantMessage, contextWindow?: number,
 }
 
 /**
+ * Most argument text, in UTF-16 code units, held for all the tool calls that have not ended. It
+ * stops a stream that keeps sending argument text without ending its calls. At four characters per
+ * token, it fits the largest output limit in the model catalog of pi-ai 1.10.0, 4 Mi tokens.
+ */
+export const MAX_PENDING_ARGUMENT_LENGTH = 16 * 1024 * 1024
+
+/**
  * Translate the pi-ai event stream into StreamChunks. pi-ai never throws
  * mid-stream — failures arrive as `error` events, which become error/aborted
  * `finish` chunks (the harness protocol's other error-delivery style).
@@ -242,9 +250,11 @@ export function mapStopReason(message: AssistantMessage, contextWindow?: number,
  * @param lastResponse - reads the last HTTP response pi-ai reported for this
  *   call when the stream ends in an error; see {@link mapStopReason}.
  * @returns the harness chunks, ending with `usage` then `finish`; throws
- *   `LlmError` (`STREAM_CLOSED`) if the source ends without a terminal event, or
- *   `INVALID_TOOL_ARGUMENTS` when completed tool arguments are invalid. Length-limited
- *   output retains its terminal reason so the assembler can discard incomplete calls.
+ *   `LlmError` (`STREAM_CLOSED`) if the source ends without a terminal event,
+ *   `MALFORMED_RESPONSE` when unfinished tool calls hold more argument text than
+ *   {@link MAX_PENDING_ARGUMENT_LENGTH}, or `INVALID_TOOL_ARGUMENTS` when completed tool
+ *   arguments are invalid. Length-limited output retains its terminal reason so the
+ *   assembler can discard incomplete calls.
  */
 export async function* toStreamChunks(
   events: AsyncIterable<AssistantMessageEvent>,
@@ -255,8 +265,8 @@ export async function* toStreamChunks(
   lastResponse?: () => ProviderResponse | undefined,
 ): AsyncGenerator<StreamChunk> {
   // pi-ai contentIndex ↔ our block index map 1:1 (both count blocks from 0
-  // in stream order), but we track ids per index for tool calls.
-  const toolIds = new Map<number, { id: string; name: string }>()
+  // in stream order), but we track ids and streamed arguments per index for unfinished tool calls.
+  const toolCalls = new Map<number, { id: string; name: string; streamed: string }>()
   let argumentsError: string | undefined
 
   for await (const event of events) {
@@ -286,12 +296,20 @@ export async function* toStreamChunks(
         const partial = event.partial.content[event.contentIndex]
         const id = partial?.type === 'toolCall' ? partial.id : ''
         const name = partial?.type === 'toolCall' ? partial.name : ''
-        toolIds.set(event.contentIndex, { id, name })
+        toolCalls.set(event.contentIndex, { id, name, streamed: '' })
         yield { type: 'block-start', index: event.contentIndex, blockType: 'tool-call' }
         break
       }
       case 'toolcall_delta': {
-        const known = toolIds.get(event.contentIndex)
+        const known = toolCalls.get(event.contentIndex)
+        if (known !== undefined) {
+          let pending = event.delta.length
+          for (const call of toolCalls.values()) pending += call.streamed.length
+          if (pending > MAX_PENDING_ARGUMENT_LENGTH) {
+            throw new LlmError(`pi-ai stream sent more than ${MAX_PENDING_ARGUMENT_LENGTH} characters of arguments for unfinished tool calls`, 'MALFORMED_RESPONSE')
+          }
+          known.streamed += event.delta
+        }
         yield {
           type: 'tool-call-delta',
           index: event.contentIndex,
@@ -301,7 +319,9 @@ export async function* toStreamChunks(
         }
         break
       }
-      case 'toolcall_end':
+      case 'toolcall_end': {
+        const streamed = toolCalls.get(event.contentIndex)?.streamed ?? ''
+        toolCalls.delete(event.contentIndex)
         if (event.toolCall.argumentsError !== undefined) {
           argumentsError ??= `Tool call "${event.toolCall.name}": ${event.toolCall.argumentsError}`
           break
@@ -313,12 +333,12 @@ export async function* toStreamChunks(
             type: 'tool-call',
             id: brandString<ToolCallId>(event.toolCall.id),
             name: event.toolCall.name,
-            // pi-ai hands back the PARSED arguments; the harness vocabulary
-            // keeps the raw string.
-            arguments: JSON.stringify(event.toolCall.arguments),
+            // The assembler rejects a stream whose final arguments differ from its deltas.
+            arguments: completedArguments(streamed, event.toolCall.arguments),
           },
         }
         break
+      }
       case 'done':
         yield { type: 'usage', usage: mapUsage(event.message.usage) }
         if (argumentsError !== undefined && event.message.stopReason !== 'length') {
